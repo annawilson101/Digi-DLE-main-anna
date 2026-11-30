@@ -44,7 +44,7 @@ export function DatabaseDrawer() {
     //if the database hasn't loaded yet, try again later
     if (!db) return;
 
-    //the "as Parameters<...>" bit is a TypeScript type cast of the getTables function
+    //the "as Parameters<...>" bit is a TypeScript type cast of the getTables
     //so this calls getTables and passing the db connection, 
     //what is typeof getTables hot
     const names = getTables(db as Parameters<typeof getTables>[0]);

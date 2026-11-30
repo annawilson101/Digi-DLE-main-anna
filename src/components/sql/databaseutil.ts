@@ -1,3 +1,4 @@
+
 export interface QueryResult {
   columns: string[];
   values: unknown[][];
@@ -7,6 +8,7 @@ export interface DatabaseLike {
   //method that sends an sql statement to the database and executes it
   //retrieves values from SQL
   //need params for values that the sql string contains
+
   exec(sql: string, params?: unknown[]): QueryResult[];
 }
 
@@ -40,7 +42,12 @@ export function getTables(db: DatabaseLike): string[] {
 }
 
 export function getSchema(db: DatabaseLike, table: string): TableColumn[] {
-  const result = runQuery(db, "PRAGMA table_info(" + table + ")");
+  //escape special characters in the table name
+  const safeTable = table.replace(/"/g, '""');
+
+  //get information about the columns in the selected table
+  const result = runQuery(db, `PRAGMA table_info("${safeTable}")`);
+
   const columns: TableColumn[] = [];
 
   for (const row of result.values) {
@@ -65,7 +72,7 @@ export function constraintsOf(col: TableColumn): string {
   if (col.notnull) {
     text = text + "NOT NULL ";
   }
-  if (col.dflt) {
+  if (col.dflt !== null) {
     text = text + "DEFAULT " + col.dflt;
   }
 

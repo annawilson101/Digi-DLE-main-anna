@@ -1,8 +1,11 @@
+
 import { useEffect, useState } from "react";
 import { useDatabase } from "./database";
 import { constraintsOf, getSchema, getTables, runQuery } from "./databaseutil";
+import type { DatabaseLike } from "./databaseutil";
 import { ResultTable } from "./tables";
 import { QueryBuilder } from "./querybuilder";
+import { EditableTable } from "./editabletable";
 
 export function DatabaseDrawer() {
   //the sqlite database, null until it finishes loading
@@ -35,15 +38,24 @@ export function DatabaseDrawer() {
   // set initial to Tables
   const [tab, setTab] = useState("Tables");
 
+  const [newTab, setNewTab] = useState(null);
+
+  //stores the foreign key relationships between tables
+  const [relationships, setRelationships] = useState<any[][]>([]);
+
+  //keeps track of when records need to be reloaded after editing
+  const [recordsRefresh, setRecordsRefresh] = useState(0);
+
   // runs when the database finishes loading, grabs all the table names
   useEffect(() => {
     //if the database hasn't loaded yet, try again later
     if (!db) return;
 
     //the "as Parameters<...>" bit is a TypeScript type cast of the getTables function
-    //so this calls getTables and passing the db connection, 
+    //so this calls getTables and passing the db connection,
     //what is typeof getTables hot
     const names = getTables(db as Parameters<typeof getTables>[0]);
+
     //this returns a string array that setTables uses to update tables to this value
     setTables(names);
 
@@ -53,7 +65,7 @@ export function DatabaseDrawer() {
     }
   }, [db]);
 
-  //runs whenever you click a different table, loads its schema and rows
+  //runs whenever you click a different table or records need refreshing, loads its schema and rows
   useEffect(() => {
     // need both a database OR selected table first
     if (!db || !selected) return;
@@ -65,8 +77,53 @@ export function DatabaseDrawer() {
     setSchema(getSchema(databaseLike, selected));
 
     //first 50 rows for the records preview
-    setRecords(runQuery(databaseLike, "SELECT * FROM " + selected + " LIMIT 50"));
-  }, [db, selected]);
+    const safeTable = selected.replace(/"/g, '""');
+    setRecords(runQuery(databaseLike, `SELECT * FROM "${safeTable}" LIMIT 50`));
+  }, [db, selected, recordsRefresh]);
+
+  //runs when the database or table list changes, loads all foreign key relationships
+  useEffect(() => {
+    //if the database hasn't loaded yet, try again later
+    if (!db) return;
+
+    const databaseLike = db as DatabaseLike;
+
+    //array that will store all the relationships we find
+    const relationshipRows: any[][] = [];
+
+    //go through every table in the database
+    for (const t of tables) {
+      const safeTable = t.replace(/"/g, '""');
+
+      //PRAGMA foreign_key_list gets all the foreign keys belonging to this table
+      const foreignKeys = runQuery(
+        databaseLike,
+        `PRAGMA foreign_key_list("${safeTable}")`
+      );
+
+      //find the positions of the information we need in the query result
+      const tableIndex = foreignKeys.columns.indexOf("table");
+      const fromIndex = foreignKeys.columns.indexOf("from");
+      const toIndex = foreignKeys.columns.indexOf("to");
+      const updateIndex = foreignKeys.columns.indexOf("on_update");
+      const deleteIndex = foreignKeys.columns.indexOf("on_delete");
+
+      //go through each foreign key found in this table
+      for (const fk of foreignKeys.values) {
+        relationshipRows.push([
+          t,
+          fk[fromIndex],
+          fk[tableIndex],
+          fk[toIndex],
+          fk[updateIndex],
+          fk[deleteIndex],
+        ]);
+      }
+    }
+
+    //update relationships with all the relationships we found
+    setRelationships(relationshipRows);
+  }, [db, tables]);
 
   //show this while the database is still loading
   if (!db) {
@@ -81,6 +138,8 @@ export function DatabaseDrawer() {
     schemaRows.push([c.name, c.type, constraintsOf(c)]);
   }
 
+  //const NewTable = 'Table';
+
   //build the clickable list of tables on the left
   const tableList = [];
   for (const t of tables) {
@@ -93,10 +152,11 @@ export function DatabaseDrawer() {
       <div
         key={t} //react needs a unique key for each item in a list
         onClick={() => setSelected(t)} //click = select this table
-        style={{ padding: "4px 8px", 
-          cursor: "pointer", 
-          fontSize: 12, 
-          background: background 
+        style={{ padding: "4px 8px",
+          cursor: "pointer",
+          fontSize: 12,
+          background: background,
+          position: "relative",
         }}
       >
         {t}
@@ -107,53 +167,67 @@ export function DatabaseDrawer() {
   //give the active tab bold text and a blue underline
   function tabStyle(name: string) {
     if (name === tab) {
-      return { cursor: "pointer", 
-        fontSize: 12, 
-        fontWeight: "bold", 
-        borderBottom: 
+      return { cursor: "pointer",
+        fontSize: 12,
+        fontWeight: "bold",
+        borderBottom:
         "2px solid #4a90e2" };
     }
-    return { cursor: "pointer", 
+    return { cursor: "pointer",
       fontSize: 12 };
   }
 
   return (
     //whole drawer, flex row so the table list and main area sit side by side
-    <div style={{ display: "flex", 
+    <div style={{ display: "flex",
                   height: "100%" }}>
 
-      {/* left side - list of tables */}
-      <div style={{ width: 160, 
-        borderRight: "1px solid #ddd", 
-        padding: 8, 
+      {/* left side, the list of tables */}
+      <div style={{ width: 160,
+        borderRight: "1px solid #ddd",
+        padding: 8,
         overflowY: "auto" }}>
         <strong style={{ fontSize: 12 }}>DATABASE</strong>
+        <div onClick={() => setTab("Q")}
+        style ={{ overflowY: "auto", fontSize:12, width:145, padding: 7,
+          cursor: "pointer",
+        }}>Create new table
+        </div>
         {tableList}
       </div>
 
-      {/* right side with tab headings on top and content underneath */}
+      {/*right side with tab headings on top and content underneath */}
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
 
         <div style={{ display: "flex", gap: 16, padding: "6px 12px", borderBottom: "1px solid #ddd" }}>
           <span onClick={() => setTab("Tables")} style={tabStyle("Tables")}>Tables</span>
+
+          {/*new data tab for editing records*/}
+          <span onClick={() => setTab("Data")} style={tabStyle("Data")}>Data</span>
+
           <span onClick={() => setTab("Query")} style={tabStyle("Query")}>Query</span>
+
+          {/*new relationships tab*/}
+          <span onClick={() => setTab("Relationships")} style={tabStyle("Relationships")}>Relationships</span>
+
+          <span onClick={() => setTab("Q")} style={tabStyle("Q")}></span>
         </div>
 
         {/* content area and can scrolls if there's too much */}
-        <div style={{ flex: 1, 
-          overflow: "auto", 
+        <div style={{ flex: 1,
+          overflow: "auto",
           padding: 12 }}>
 
           {/* Tables tab - only shows if a table is selected and that this tab is active */}
           {selected && tab === "Tables" && (
-            <div style={{ display: "flex", 
-            gap: 16 
+            <div style={{ display: "flex",
+            gap: 16
             }}>
-              <div style={{ 
-                flex: 1 
+              <div style={{
+                flex: 1
                 }}>
-                <h4 style={{ 
-                  margin: "0 0 6px" 
+                <h4 style={{
+                  margin: "0 0 6px"
                   }}>
                   Schema {selected} Overview</h4>
                 {/* building a {columns, values} object for the schema */}
@@ -165,8 +239,8 @@ export function DatabaseDrawer() {
                 />
               </div>
               <div style={{ flex: 1 }}>
-                <h4 style={{ 
-                  margin: "0 0 6px" 
+                <h4 style={{
+                  margin: "0 0 6px"
                   }}>
                     Records
                   </h4>
@@ -175,16 +249,86 @@ export function DatabaseDrawer() {
             </div>
           )}
 
+          {/* Data tab - displays editable records from the selected table */}
+          {selected && tab === "Data" && (
+            <div>
+              <h4 style={{
+                margin: "0 0 6px"
+              }}>
+                Data: {selected}
+              </h4>
+
+              {/*editabletable displays the records and lets users add, edit and delete them*/}
+              <EditableTable
+                db={db as DatabaseLike}
+                table={selected}
+                columns={schema}
+                records={records}
+                onRefresh={() => setRecordsRefresh((previous) => previous + 1)}
+              />
+            </div>
+          )}
+
           {/* Query tab only shows when this tab is active */}
           {selected && tab === "Query" && (
             <QueryBuilder
-              // new key = fresh component, so the checkboxes reset when you switch tables
+              // new key = fresh component, so the checkbox will reset when you switch tables
               key={selected}
               // another type cast, ignore it, it's just for TypeScript
               db={db as Parameters<typeof QueryBuilder>[0]["db"]}
               table={selected} //which table to query
               columns={schema} //fills in the checkboxes and dropdowns
             />
+          )}
+
+          {/* Relationships tab, displays foreign key relationships */}
+          {tab === "Relationships" && (
+            <div>
+              <h4 style={{ margin: "0 0 6px" }}>
+                Database Relationships
+              </h4>
+
+              {relationships.length > 0 ? (
+                <ResultTable
+                  result={{
+                    columns: [
+                      "Table",
+                      "Column",
+                      "References Table",
+                      "References Column",
+                      "On Update",
+                      "On Delete",
+                    ],
+                    values: relationships,
+                  }}
+                />
+              ) : (
+                <p style={{ fontSize: 12, color: "#777" }}>
+                  None
+                </p>
+              )}
+            </div>
+          )}
+
+          {selected && tab === "Q" && (
+
+            <div style={{ display: "flex",
+            gap: 16
+            }}>
+
+            <div style={{
+                flex: 1
+                }}>
+                <h4 style={{
+                  margin: "0 0 6px"
+                  }}></h4>
+            <ResultTable
+                  result={{
+                    columns: ["Column Name", "Type", "Constraints"],
+                    values: [],
+                  }}
+                /></div>
+                </div>
           )}
         </div>
       </div>

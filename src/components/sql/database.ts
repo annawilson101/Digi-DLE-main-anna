@@ -29,7 +29,16 @@ export function useDatabase() {
           (104, 'Cathal Doyla',  'DIGI202',      'cathal@example.com', 'Active');
 
         CREATE TABLE courses (id INTEGER PRIMARY KEY, title TEXT NOT NULL);
-        INSERT INTO courses (title) VALUES ('Web Dev'), ('Data Science'), ('UX Design');
+        INSERT INTO courses (title) VALUES ('DIGI'), ('DIGI'), ('DIGI');
+
+        CREATE TABLE enrollments(id INTEGER PRIMARY KEY, title TEXT NOT NULL, total_students INTEGER DEFAULT 0);
+        INSERT INTO enrollments(title) VALUES ('DIGI'), ('DIGI'), ('DIGI');
+
+        CREATE TABLE attendance(id INTEGER PRIMARY KEY , student_id INTEGER NOT NULL, name TEXT NOT NULL, status TEXT DEFAULT 'Not Present');
+        INSERT INTO attendance (id, student_id, name, status) VALUES (101, 111, 'Anna Wilson', ''),
+          (102, 112, 'Ben Smith',  'Present'),
+          (103, 113, 'Allan Sylvestor',   'Present'),
+          (104, 114, 'Cathal Doyla', '');
       `);
 
       setDb(database);
