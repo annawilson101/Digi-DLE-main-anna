@@ -6,11 +6,15 @@ import type { DatabaseLike } from "./databaseutil";
 import { ResultTable } from "./tables";
 import { QueryBuilder } from "./querybuilder";
 import { EditableTable } from "./editabletable";
+//import CreateTable from "./CreateTable.css";
+import CreateTable from "./createtable.tsx";
 
 export function DatabaseDrawer() {
   //the sqlite database, null until it finishes loading
   // this calls the useDatabase() function in database to set up the database
   const db = useDatabase();
+
+  const [showCreateTable, setShowCreateTable] = useState(false);
 
   //array of table names, like ["students", "courses"]
   //the function is setTables, the information that the function takes/changes is tables
@@ -141,12 +145,92 @@ export function DatabaseDrawer() {
   //const NewTable = 'Table';
 
   //build the clickable list of tables on the left
-  const tableList = [];
-  for (const t of tables) {
-    let background = "transparent";
-    if (t === selected) {
-      background = "#e6efff";
-    }
+  
+// Make clickable list of tables on the left
+const tableList = [];
+
+for (const t of tables) {
+
+  let background = "transparent";
+
+  if (t === selected) {
+    background = "#e6efff";
+  }
+
+  tableList.push(
+    <div
+      key={t}
+      onClick={() => setSelected(t)}
+      style={{
+        padding: "8px",
+        cursor: "pointer",
+        fontSize: 12,
+        background: background,
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center"
+      }}
+    >
+
+      {/* Table name */}
+      <span>{t}</span>
+
+      {/* Delete table button */}
+      <button
+        onClick={(e) => {
+          // Prevent clicking the table itself
+          e.stopPropagation();
+
+          // Need user to confirm
+          const confirmed = window.confirm(
+            `Are you sure you want to delete the table "${t}"? This will permanently delete all its data.`
+          );
+
+          if (!confirmed) return;
+
+          try {
+
+            // Enclose “” marks, so they are read
+            const safeTable = t.replace(/"/g, '""');
+
+            // Delete table from database
+            db!.exec(`DROP TABLE "${safeTable}"`);
+
+            // Refresh  entire table list
+            const updatedTables = getTables(
+              db as DatabaseLike
+            );
+
+            setTables(updatedTables);
+
+            // If a deleted table was selected, select another one
+            if (selected === t) {
+              setSelected(updatedTables[0] ?? null);
+            }
+
+          } catch (error) {
+            alert(
+              "Unable to delete table. It may be referenced by another table."
+            );
+            console.error(error);
+          }
+        }}
+        style={{
+          border: "none",
+          background: "transparent",
+          color: "#999",
+          cursor: "pointer",
+          fontSize: 16,
+          padding: "2px 6px"
+        }}
+        title="Delete table"
+      >
+        ×
+      </button>
+
+    </div>
+  );
+
 
     tableList.push(
       <div
@@ -183,18 +267,26 @@ export function DatabaseDrawer() {
                   height: "100%" }}>
 
       {/* left side, the list of tables */}
-      <div style={{ width: 160,
-        borderRight: "1px solid #ddd",
-        padding: 8,
-        overflowY: "auto" }}>
-        <strong style={{ fontSize: 12 }}>DATABASE</strong>
-        <div onClick={() => setTab("Q")}
-        style ={{ overflowY: "auto", fontSize:12, width:145, padding: 7,
-          cursor: "pointer",
-        }}>Create new table
+      <div style={{
+          width: 250,
+          borderRight: "1px solid #ddd",
+          display: "flex",
+          flexDirection: "column",
+          fontSize: 16,
+        }}>
+
+          <div
+            className="create-new-table"
+            onClick={() => setShowCreateTable(true)}
+          >
+            Create new table
+          </div>
+
+          {/* Display all existing tables */}
+          {tableList}
+
         </div>
-        {tableList}
-      </div>
+      
 
       {/*right side with tab headings on top and content underneath */}
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
@@ -309,7 +401,7 @@ export function DatabaseDrawer() {
               )}
             </div>
           )}
-
+          
           {selected && tab === "Q" && (
 
             <div style={{ display: "flex",
@@ -332,6 +424,30 @@ export function DatabaseDrawer() {
           )}
         </div>
       </div>
+     {/* Create new table pop-up */}
+      {showCreateTable && (
+        <CreateTable
+          db={db as DatabaseLike}
+          onCancel={() => setShowCreateTable(false)}
+          onTableCreated={(tableName) => {
+
+            // Refresh the table list
+            const updatedTables = getTables(db as DatabaseLike);
+            setTables(updatedTables);
+
+            // Select the newly created table
+            setSelected(tableName);
+
+            // Show the Tables tab
+            setTab("Tables");
+
+            // Close the popup
+            setShowCreateTable(false);
+
+          }}
+        />
+      )}
+
     </div>
   );
 }
